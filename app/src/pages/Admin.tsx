@@ -74,10 +74,13 @@ function Usuarios() {
       if (!edit.email?.trim()) throw new Error('Informe o e-mail.');
       if ((edit.papel === 'GESTOR' || edit.papel === 'LEITOR') && !edit.omes_ids.length) throw new Error('Vincule ao menos uma OME.');
       const perfil = { nome: edit.nome || null, posto: edit.posto || null, matricula: edit.matricula || null, telefone: edit.telefone || null,
-        papel: edit.papel, pode_ver_saude: !!edit.pode_ver_saude, ativo: !!edit.ativo };
+        papel: edit.papel, pode_ver_saude: !!edit.pode_ver_saude, ativo: !!edit.ativo,
+        pode_importar_peculio: !!edit.pode_importar_peculio && (edit.papel === 'ADMIN' || edit.papel === 'DGP') };
       if (!edit.id) {
         const senha = gerarSenha();
-        await chamarFuncao({ acao: 'criar', email: edit.email.trim().toLowerCase(), senha, perfil, omes: edit.omes_ids });
+        const novo = await chamarFuncao({ acao: 'criar', email: edit.email.trim().toLowerCase(), senha, perfil, omes: edit.omes_ids });
+        // a função de criação ainda não conhece a permissão do pecúlio: grava em seguida (só o ADMIN altera perfis)
+        if (perfil.pode_importar_peculio && novo?.id) await supabase.from('perfil').update({ pode_importar_peculio: true }).eq('id', novo.id);
         setSenhaGerada({ email: edit.email, senha });
       } else {
         const { error } = await supabase.from('perfil').update(perfil).eq('id', edit.id);
@@ -112,13 +115,14 @@ function Usuarios() {
       {pendentes > 0 && <Aviso tom="alerta">{pendentes} usuário(s) aguardando liberação ou desativados.</Aviso>}
       <div className="filtros">
         <Campo rotulo="Buscar"><input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="nome, e-mail, OME" /></Campo>
-        <div className="acoes fim"><Botao variante="primario" onClick={() => { setErro(null); setEdit({ email: '', nome: '', posto: '', matricula: '', telefone: '', papel: 'GESTOR', pode_ver_saude: false, ativo: true, omes_ids: [] }); }}>+ Novo usuário</Botao></div>
+        <div className="acoes fim"><Botao variante="primario" onClick={() => { setErro(null); setEdit({ email: '', nome: '', posto: '', matricula: '', telefone: '', papel: 'GESTOR', pode_ver_saude: false, pode_importar_peculio: false, ativo: true, omes_ids: [] }); }}>+ Novo usuário</Botao></div>
       </div>
       <Tabela linhas={filtrada} chave={(u: any) => u.id} onLinha={(u: any) => { setErro(null); setEdit({ ...u, omes_ids: u.omes_ids || [] }); }} colunas={[
         { id: 'nome', titulo: 'Nome', render: (u: any) => <>{[u.posto, u.nome].filter(Boolean).join(' ')}<div className="nota">{u.email}</div></> },
         { id: 'papel', titulo: 'Perfil', render: (u: any) => PAPEL[u.papel] },
         { id: 'omes_siglas', titulo: 'OMEs', render: (u: any) => (['ADMIN', 'DGP', 'LEITOR_GERAL'].includes(u.papel) ? <span className="nota">todas</span> : u.omes_siglas || <Badge tom="vermelho">nenhuma</Badge>) },
         { id: 'pode_ver_saude', titulo: 'Saúde', render: (u: any) => (u.pode_ver_saude || u.papel === 'ADMIN' ? <Badge tom="roxo">sim</Badge> : '') },
+        { id: 'pode_importar_peculio', titulo: 'Pecúlio', render: (u: any) => (u.pode_importar_peculio && (u.papel === 'ADMIN' || u.papel === 'DGP') ? <Badge tom="amarelo">importa</Badge> : '') },
         { id: 'ativo', titulo: 'Situação', render: (u: any) => (u.ativo ? <Badge tom="verde">ativo</Badge> : <Badge tom="amarelo">bloqueado</Badge>) },
         { id: 'ultimo_acesso', titulo: 'Último acesso', render: (u: any) => fmtDataHora(u.ultimo_acesso) || <span className="nota">nunca</span> },
         { id: 'r', titulo: '', ordenavel: false, render: (u: any) => <span onClick={(e) => e.stopPropagation()}><Botao pequeno variante="fantasma" onClick={() => redefinir(u)}>Nova senha</Botao></span> },
@@ -142,6 +146,7 @@ function Usuarios() {
             </Campo>
             <label className="check"><input type="checkbox" checked={!!edit.ativo} onChange={(e) => set('ativo', e.target.checked)} /> Acesso liberado</label>
             <label className="check"><input type="checkbox" checked={!!edit.pode_ver_saude} onChange={(e) => set('pode_ver_saude', e.target.checked)} /> Pode ver/registrar natureza e CID (dado sensível)</label>
+            {(edit.papel === 'ADMIN' || edit.papel === 'DGP') && <label className="check"><input type="checkbox" checked={!!edit.pode_importar_peculio} onChange={(e) => set('pode_importar_peculio', e.target.checked)} /> Pode importar o pecúlio (atualiza posto, OME, antiguidade e outros dados oficiais de todo o efetivo)</label>}
           </div>
           <p className="nota">{{
             ADMIN: 'Tudo, inclusive usuários e exclusão de cadastros.', DGP: 'Consulta e edita todas as OMEs; fecha a competência.',

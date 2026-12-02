@@ -4,6 +4,7 @@ import { useAuth } from '../lib/auth';
 import { fmtCompetencia, fmtData, rpc } from '../lib/util';
 import { useConsulta } from '../lib/consulta';
 import { Aviso, Badge, Cartao, Carregando, Kpi, Tabela, Vazio } from '../components/ui';
+import Aniversariantes from '../components/Aniversariantes';
 
 const COR = { base: '#5b6b82', afastado: '#f79009', grade: 'var(--borda)' };
 
@@ -48,6 +49,8 @@ export default function Dashboard() {
         <Kpi rotulo="PCD · Acumulação" valor={`${d.pcd} · ${d.acumulacao}`} detalhe="militares PCD · com acumulação de cargo" />
         <Kpi rotulo="Cadastro completo" valor={`${d.completude_media}%`} detalhe={`${d.cadastro_completo} fichas 100% preenchidas`} tom={d.completude_media < 80 ? 'alerta' : 'ok'} onClick={() => nav('/efetivo?condicao=incompleto')} />
       </div>
+
+      <Aniversariantes />
 
       <div className="grade-2">
         <Cartao titulo="Efetivo por posto/graduação">

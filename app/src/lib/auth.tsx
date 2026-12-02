@@ -6,7 +6,7 @@ import { definirAutorExportacao } from './util';
 export type Papel = 'ADMIN' | 'DGP' | 'LEITOR_GERAL' | 'GESTOR' | 'LEITOR';
 export type Contexto = {
   id: string; email: string; nome: string | null; posto: string | null; matricula: string | null;
-  papel: Papel; ativo: boolean; pode_ver_saude: boolean; deve_trocar_senha: boolean; termo_pendente: number | null;
+  papel: Papel; ativo: boolean; pode_ver_saude: boolean; pode_importar_peculio?: boolean; deve_trocar_senha: boolean; termo_pendente: number | null;
   omes: { id: number; sigla: string }[];
 };
 

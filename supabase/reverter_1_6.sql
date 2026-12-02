@@ -8,6 +8,9 @@ do $$ begin
   if not exists (select 1 from versao_sistema where versao = '1.6') then
     raise exception 'A versão 1.6 não está aplicada neste banco.';
   end if;
+  if exists (select 1 from versao_sistema where versao = '1.7') then
+    raise exception 'Reverta antes a 1.7 (supabase/reverter_1_7.sql).';
+  end if;
 end $$;
 
 drop function if exists ferias_incluir(uuid, uuid, smallint, jsonb, text, text, text, text);

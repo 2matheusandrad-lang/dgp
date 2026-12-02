@@ -8,7 +8,7 @@ import { mapaRegioes } from '../lib/regioes';
 import { codificar } from '../lib/consultaLivre';
 import { invalidar, useConsulta } from '../lib/consulta';
 import { buscarTodos, exportarPdf, exportarXlsx, fmtData, fmtDataHora, hojeISO, msgErro, rpc } from '../lib/util';
-import {
+import { janelaAcumulo,
   MOTIVOS_ART10, MOTIVO_JA_AFASTADO, ORIGEM, STATUS, TIPO_REPROG, ativo, diasEfetivos, janela, montarImportacao, rotuloMes, somaDiasIso,
   type PeriodoImportado, type Verificacao,
 } from '../lib/ferias';
@@ -400,7 +400,7 @@ function EscolherPessoa({ pessoas, onFechar, onEscolher }: { pessoas: Pessoa[]; 
   );
 }
 
-type Acao = '' | 'proposta' | 'incluir' | 'reprogramar' | 'interromper';
+type Acao = '' | 'proposta' | 'incluir' | 'reprogramar' | 'interromper' | 'excepcional';
 function PessoaFerias({ pessoa, exercicio, editavel, onFechar }: { pessoa: Pessoa; exercicio: any; editavel: boolean; onFechar: () => void }) {
   const { gestaoGlobal } = useAuth();
   const toast = useToast();
@@ -418,6 +418,7 @@ function PessoaFerias({ pessoa, exercicio, editavel, onFechar }: { pessoa: Pesso
   }, 10_000);
   const [modo, setModo] = useState<Acao>('');
   const [naoGozada, setNaoGozada] = useState<any>(null);
+  const [publicar, setPublicar] = useState<any>(null);
   if (!lista.dados) return <Modal aberto largo titulo={`${pessoa.posto_completo} ${pessoa.nome}`} onFechar={onFechar}><Carregando /></Modal>;
   const doEx = lista.dados.periodos.filter((p: any) => p.exercicio === exRef.ano);
   const vig = doEx.filter(ativo);
@@ -434,7 +435,7 @@ function PessoaFerias({ pessoa, exercicio, editavel, onFechar }: { pessoa: Pesso
 
   if (modo === 'proposta') return <EditorProposta pessoa={pessoa} exercicio={exRef} atuais={vig} onFechar={voltar} onFeito={feito} />;
   if (modo === 'incluir') return <EditorInclusao pessoa={pessoa} exercicio={exRef} diasAtuais={dias} onFechar={voltar} onFeito={feito} />;
-  if (modo === 'reprogramar' || modo === 'interromper') return <EditorReprogramacao pessoa={pessoa} exercicio={exRef} periodos={doEx} inicial={modo === 'interromper' ? 'INTERRUPCAO' : 'A_PEDIDO'} onFechar={voltar} onFeito={feito} />;
+  if (modo === 'reprogramar' || modo === 'interromper' || modo === 'excepcional') return <EditorReprogramacao pessoa={pessoa} exercicio={exRef} periodos={doEx} inicial={modo === 'interromper' ? 'INTERRUPCAO' : modo === 'excepcional' ? 'EXCEPCIONAL' : 'A_PEDIDO'} onFechar={voltar} onFeito={feito} />;
 
   return (
     <Modal aberto largo titulo={`${pessoa.posto_completo} ${pessoa.nome} · ${pessoa.matricula}`} onFechar={onFechar}
@@ -442,7 +443,7 @@ function PessoaFerias({ pessoa, exercicio, editavel, onFechar }: { pessoa: Pesso
         <Botao onClick={onFechar}>Fechar</Botao>
         {editavel && !publicado && <Botao variante="primario" onClick={() => setModo('proposta')}>{vig.length ? 'Alterar períodos da proposta' : 'Incluir períodos na proposta'}</Botao>}
         {editavel && publicado && <>
-          {emGozo.length > 0 && !pendente && <Botao onClick={() => setModo('interromper')}>Interromper</Botao>}
+          {emGozo.length > 0 && !pendente && <><Botao onClick={() => setModo('interromper')}>Interromper</Botao><Botao onClick={() => setModo('excepcional')}>Reprogramar em curso</Botao></>}
           {futuros.length > 0 && !pendente && <Botao onClick={() => setModo('reprogramar')}>Reprogramar</Botao>}
           <Botao variante="primario" onClick={() => setModo('incluir')}>Incluir período</Botao>
         </>}
@@ -461,7 +462,7 @@ function PessoaFerias({ pessoa, exercicio, editavel, onFechar }: { pessoa: Pesso
       </div>
       {pendente && <Aviso tom="info">Há reprogramação do PAF {exRef.ano} aguardando homologação (pedida em {fmtDataHora(pendente.solicitado_em)}): decida em Férias &gt; Reprogramações.</Aviso>}
       {editavel && <p className="nota">{publicado
-        ? `PAF ${exRef.ano} publicado: inclua períodos (com publicação ou SEI), reprograme os que ainda não começaram ou interrompa o que está em gozo. Tudo fica registrado.`
+        ? `PAF ${exRef.ano} publicado: inclua períodos, reprograme os que ainda não começaram, interrompa ou, excepcionalmente, reprograme o que está em gozo. A publicação pode ser informada depois. Tudo fica registrado.`
         : `PAF ${exRef.ano} em elaboração: os períodos entram como proposta e viram programados quando o PAF for publicado.`}</p>}
       {exercicios.length === 0 ? <Vazio>Nenhum período de férias lançado.</Vazio> : exercicios.map((e) => (
         <div key={e} className="ferias-ex">
@@ -473,7 +474,8 @@ function PessoaFerias({ pessoa, exercicio, editavel, onFechar }: { pessoa: Pesso
             { id: 'dias', titulo: 'Dias', render: (r: any) => (r.situacao === 'INTERROMPIDA' ? `${r.dias_gozados} de ${r.dias}` : r.dias) },
             { id: 'status', titulo: 'Situação', render: (r: any) => <Badge tom={STATUS[r.status]?.tom}>{STATUS[r.status]?.rotulo}</Badge> },
             { id: 'origem', titulo: 'Origem', render: (r: any) => <span className="nota">{ORIGEM[r.origem] || r.origem}</span> },
-            { id: 'doc', titulo: 'Publicação / SEI', ordenavel: false, render: (r: any) => <span className="nota">{[r.publicacao, r.processo_sei].filter(Boolean).join(' · ')}</span> },
+            { id: 'doc', titulo: 'Publicação / SEI', ordenavel: false, render: (r: any) => <span className="nota">{[r.publicacao, r.processo_sei].filter(Boolean).join(' · ')}
+              {gestaoGlobal && !r.publicacao && (r.situacao === 'PROGRAMADA' || r.situacao === 'INTERROMPIDA') && <>{r.processo_sei ? ' · ' : ''}<button type="button" className="link" onClick={(ev) => { ev.stopPropagation(); setPublicar(r); }}>informar publicação</button></>}</span> },
             { id: 'exc', titulo: '', ordenavel: false, render: (r: any) => r.excecao ? <Badge tom={r.excecao_aprovada_por ? 'azul' : 'amarelo'} title={r.excecao}>{r.excecao_aprovada_por ? 'exceção autorizada' : 'exceção pendente'}</Badge> : null },
             ...(gestaoGlobal ? [{ id: 'acoes', titulo: '', ordenavel: false, render: (r: any) => <span className="acoes-linha" onClick={(ev) => ev.stopPropagation()}>
               {r.situacao === 'PROGRAMADA' && <Botao pequeno variante="fantasma" onClick={() => setNaoGozada(r)}>Não gozada</Botao>}
@@ -496,6 +498,7 @@ function PessoaFerias({ pessoa, exercicio, editavel, onFechar }: { pessoa: Pesso
         ]} />
       </>}
       {naoGozada && <NaoGozada periodo={naoGozada} onFechar={() => setNaoGozada(null)} onFeito={() => { setNaoGozada(null); mudou(); }} />}
+      {publicar && <InformarPublicacao periodo={publicar} onFechar={() => setPublicar(null)} onFeito={() => { setPublicar(null); mudou(); }} />}
     </Modal>
   );
 }
@@ -520,8 +523,9 @@ function NaoGozada({ periodo, onFechar, onFeito }: { periodo: any; onFechar: () 
 
 // ======================================================================= escolha de períodos
 type Novo = { inicio: string; dias: number };
-function SeletorPeriodos({ ano, valor, onChange, livre }: { ano: number; valor: Novo[]; onChange: (v: Novo[]) => void; livre?: boolean }) {
-  const meses = janela(ano);
+function SeletorPeriodos({ ano, valor, onChange, livre, acumulo }: { ano: number; valor: Novo[]; onChange: (v: Novo[]) => void; livre?: boolean; acumulo?: boolean }) {
+  // fora da proposta, o gozo pode ir até dez/N+2 em acúmulo (art. 6º): os meses depois de dez/N+1 vêm marcados
+  const meses = acumulo ? janelaAcumulo(ano) : janela(ano);
   const modoInicial = valor.length === 2 && valor.every((v) => v.dias === 15) ? '2x15' : valor.length === 1 && valor[0].dias === 30 ? '30' : valor.length ? 'livre' : '30';
   const [modo, setModo] = useState<'30' | '2x15' | 'livre'>(livre && modoInicial !== '30' && modoInicial !== '2x15' ? 'livre' : modoInicial as any);
   const lin = valor.length ? valor : [{ inicio: meses[1], dias: 30 }];
@@ -551,7 +555,7 @@ function SeletorPeriodos({ ano, valor, onChange, livre }: { ano: number; valor: 
           {modo !== 'livre' ? <>
             <Campo rotulo={modo === '2x15' ? `${i + 1}º período: mês` : 'Mês'}>
               <select value={v.inicio.slice(0, 8) + '01'} onChange={(e) => setI(i, 'mes', e.target.value)}>
-                {meses.map((m) => <option key={m} value={m}>{rotuloMes(m)}</option>)}
+                {meses.map((m, i) => <option key={m} value={m}>{rotuloMes(m)}{i > 12 ? ' · acúmulo' : ''}</option>)}
               </select>
             </Campo>
             <Campo rotulo="Início" dica="Dia 1º ou 16 (art. 2º, II)">
@@ -642,13 +646,13 @@ function EditorInclusao({ pessoa, exercicio, diasAtuais, onFechar, onFeito }: { 
   };
   return (
     <Modal aberto largo titulo={`Incluir período · PAF ${exercicio.ano} · ${pessoa.posto_completo} ${pessoa.nome}`} onFechar={onFechar}
-      rodape={<><Botao onClick={onFechar}>Voltar</Botao><Botao variante="primario" disabled={!ver || (!pub.trim() && !sei.trim())} onClick={salvar}>{bloq ? 'Incluir com exceção' : 'Incluir período'}</Botao></>}>
+      rodape={<><Botao onClick={onFechar}>Voltar</Botao><Botao variante="primario" disabled={!ver} onClick={salvar}>{bloq ? 'Incluir com exceção' : 'Incluir período'}</Botao></>}>
       <p className="nota">{diasAtuais} dia(s) já lançados no PAF {exercicio.ano}; saldo de {saldo}. O período entra como programado e vira afastamento "Férias".</p>
-      <SeletorPeriodos ano={exercicio.ano} valor={novos} onChange={setNovos} livre />
+      <SeletorPeriodos ano={exercicio.ano} valor={novos} onChange={setNovos} livre acumulo />
       <ListaVerificacoes v={ver} />
       {bloq > 0 && <Campo rotulo="Justificativa da exceção (opcional)" largura="inteira" dica="Fica registrada como exceção autorizada pela DGP."><textarea rows={2} value={exc} onChange={(e) => setExc(e.target.value)} /></Campo>}
       <div className="form-grade">
-        <Campo rotulo="Publicação" dica="Nota ou BGE da inclusão. Informe esta ou o SEI."><input value={pub} onChange={(e) => setPub(e.target.value)} placeholder="Nota nº 000/26-DGP ou BGE nº 000/2026" /></Campo>
+        <Campo rotulo="Publicação" dica="Nota ou BGE da inclusão (opcional: pode ser informada depois)"><input value={pub} onChange={(e) => setPub(e.target.value)} placeholder="Nota nº 000/26-DGP ou BGE nº 000/2026" /></Campo>
         <Campo rotulo="Processo SEI"><input value={sei} onChange={(e) => setSei(e.target.value)} placeholder="3900000000.000000/2026-00" /></Campo>
         <Campo rotulo="Observação" largura="meia" dica="Não registre diagnóstico ou CID (LGPD)."><input value={obs} onChange={(e) => setObs(e.target.value)} placeholder="Ex.: incluído após a publicação (recém-incluído no CBMPE)" /></Campo>
       </div>
@@ -657,7 +661,21 @@ function EditorInclusao({ pessoa, exercicio, diasAtuais, onFechar, onFeito }: { 
   );
 }
 
-function EditorReprogramacao({ pessoa, exercicio, periodos, inicial, onFechar, onFeito }: { pessoa: Pessoa; exercicio: any; periodos: Periodo[]; inicial?: 'A_PEDIDO' | 'INTERRUPCAO'; onFechar: () => void; onFeito: () => void }) {
+function InformarPublicacao({ periodo, onFechar, onFeito }: { periodo: any; onFechar: () => void; onFeito: () => void }) {
+  const [pub, setPub] = useState(''); const [erro, setErro] = useState<string | null>(null);
+  return (
+    <Modal aberto titulo={`Publicação do período de ${fmtData(periodo.data_inicio)} a ${fmtData(periodo.data_fim)}`} onFechar={onFechar}
+      rodape={<><Botao onClick={onFechar}>Cancelar</Botao><Botao variante="primario" disabled={!pub.trim()} onClick={async () => {
+        setErro(null);
+        try { await rpc('ferias_informar_publicacao', { p_publicacao: pub, p_periodos: [periodo.id], p_reprogramacao: null }); onFeito(); } catch (e) { setErro(msgErro(e)); }
+      }}>Registrar</Botao></>}>
+      <Campo rotulo="Publicação *" dica="Nota ou BGE"><input value={pub} onChange={(e) => setPub(e.target.value)} placeholder="BGE nº 000/2026" /></Campo>
+      {erro && <Aviso tom="erro">{erro}</Aviso>}
+    </Modal>
+  );
+}
+
+function EditorReprogramacao({ pessoa, exercicio, periodos, inicial, onFechar, onFeito }: { pessoa: Pessoa; exercicio: any; periodos: Periodo[]; inicial?: 'A_PEDIDO' | 'INTERRUPCAO' | 'EXCEPCIONAL'; onFechar: () => void; onFeito: () => void }) {
   const toast = useToast();
   const { gestaoGlobal } = useAuth();
   const [homologar, setHomologar] = useState(gestaoGlobal);
@@ -665,7 +683,7 @@ function EditorReprogramacao({ pessoa, exercicio, periodos, inicial, onFechar, o
   const hoje = hojeISO();
   const futuros = periodos.filter((p) => p.situacao === 'PROGRAMADA' && p.data_inicio > hoje);
   const emGozo = periodos.filter((p) => p.situacao === 'PROGRAMADA' && p.data_inicio <= hoje && p.data_fim >= hoje);
-  const [tipo, setTipo] = useState(inicial === 'INTERRUPCAO' && emGozo.length ? 'INTERRUPCAO' : emGozo.length && !futuros.length ? 'INTERRUPCAO' : 'A_PEDIDO');
+  const [tipo, setTipo] = useState<string>((inicial === 'INTERRUPCAO' || inicial === 'EXCEPCIONAL') && emGozo.length ? inicial : emGozo.length && !futuros.length ? 'INTERRUPCAO' : 'A_PEDIDO');
   const [motivo, setMotivo] = useState('');
   const [req, setReq] = useState(hoje);
   const [sei, setSei] = useState('');
@@ -677,7 +695,8 @@ function EditorReprogramacao({ pessoa, exercicio, periodos, inicial, onFechar, o
   const [exc, setExc] = useState('');
   const [obs, setObs] = useState('');
   const [erro, setErro] = useState<string | null>(null);
-  const interrupcao = tipo === 'INTERRUPCAO';
+  const interrupcao = tipo === 'INTERRUPCAO' || tipo === 'EXCEPCIONAL';
+  const excepcional = tipo === 'EXCEPCIONAL';
   const pInt = emGozo.find((p) => p.id === interromper);
   const restante = pInt ? pInt.dias - Math.max(0, Math.round((new Date(intEm + 'T12:00').getTime() - new Date(pInt.data_inicio + 'T12:00').getTime()) / 864e5)) : 0;
   useEffect(() => {
@@ -702,8 +721,8 @@ function EditorReprogramacao({ pessoa, exercicio, periodos, inicial, onFechar, o
         p_interrupcao_em: interrupcao ? intEm : null, p_excecao: bloq ? justificativa(exc) : null, p_observacao: obs || null,
       };
       if (homologar) {
-        await rpc('ferias_reprogramar_homologar', { ...args, p_publicacao_dgp: pubDgp });
-        toast(interrupcao ? 'Interrupção registrada e homologada; o afastamento foi atualizado.' : 'Reprogramação registrada e homologada; o afastamento foi atualizado.');
+        await rpc('ferias_reprogramar_homologar', { ...args, p_publicacao_dgp: pubDgp.trim() || null });
+        toast(excepcional ? 'Reprogramação excepcional registrada e homologada; o afastamento foi atualizado.' : interrupcao ? 'Interrupção registrada e homologada; o afastamento foi atualizado.' : 'Reprogramação registrada e homologada; o afastamento foi atualizado.');
       } else {
         await rpc('ferias_reprogramar', args);
         toast('Reprogramação registrada; homologue em Férias > Reprogramações.');
@@ -712,15 +731,16 @@ function EditorReprogramacao({ pessoa, exercicio, periodos, inicial, onFechar, o
     } catch (e) { setErro(msgErro(e)); }
   };
   return (
-    <Modal aberto largo titulo={`${interrupcao ? 'Interrupção' : 'Reprogramação'} · PAF ${exercicio.ano} · ${pessoa.posto_completo} ${pessoa.nome}`} onFechar={onFechar}
-      rodape={<><Botao onClick={onFechar}>Voltar</Botao><Botao variante="primario" disabled={!ver || !sei.trim() || (homologar && !pubDgp.trim())} onClick={enviar}>{homologar ? (bloq ? 'Registrar e homologar com exceção' : 'Registrar e homologar') : 'Registrar para homologar depois'}</Botao></>}>
+    <Modal aberto largo titulo={`${excepcional ? 'Reprogramação excepcional (férias em curso)' : interrupcao ? 'Interrupção' : 'Reprogramação'} · PAF ${exercicio.ano} · ${pessoa.posto_completo} ${pessoa.nome}`} onFechar={onFechar}
+      rodape={<><Botao onClick={onFechar}>Voltar</Botao><Botao variante="primario" disabled={!ver || !sei.trim() || (excepcional && !homologar)} onClick={enviar}>{homologar ? (bloq ? 'Registrar e homologar com exceção' : 'Registrar e homologar') : 'Registrar para homologar depois'}</Botao></>}>
       <div className="form-grade">
         <Campo rotulo="Tipo *" largura="meia">
           <select value={tipo} onChange={(e) => { setTipo(e.target.value); setNovos([]); setMotivo(''); }}>
-            {Object.entries(TIPO_REPROG).filter(([k]) => k !== 'INTERRUPCAO' || emGozo.length).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            {Object.entries(TIPO_REPROG).filter(([k]) => (k !== 'INTERRUPCAO' && k !== 'EXCEPCIONAL') || emGozo.length).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         </Campo>
-        {(tipo === 'OBRIGATORIA' || interrupcao) && <Campo rotulo="Motivo *" largura="meia">
+        {excepcional && <Campo rotulo="Motivo (opcional)" largura="meia" dica="Fica no registro da reprogramação"><input value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: retorno antecipado, restante em outra data" /></Campo>}
+        {(tipo === 'OBRIGATORIA' || tipo === 'INTERRUPCAO') && <Campo rotulo="Motivo *" largura="meia">
           <select value={motivo} onChange={(e) => setMotivo(e.target.value)}><option value="">Selecione</option>
             {[...MOTIVOS_ART10, ...(tipo === 'OBRIGATORIA' ? [MOTIVO_JA_AFASTADO] : [])].map((m) => <option key={m}>{m}</option>)}</select>
         </Campo>}
@@ -728,7 +748,7 @@ function EditorReprogramacao({ pessoa, exercicio, periodos, inicial, onFechar, o
           <input type="date" value={req} onChange={(e) => setReq(e.target.value)} /></Campo>}
         <Campo rotulo="Processo SEI *"><input value={sei} onChange={(e) => setSei(e.target.value)} placeholder="3900000000.000000/2026-00" /></Campo>
         <Campo rotulo="Publicação do deferimento pela OME" dica="BGE/BI (art. 14, II, c)"><input value={pub} onChange={(e) => setPub(e.target.value)} /></Campo>
-        {gestaoGlobal && <Campo rotulo={homologar ? 'Publicação da homologação (BGE) *' : 'Publicação da homologação'} dica="Art. 13, II"><input value={pubDgp} disabled={!homologar} onChange={(e) => setPubDgp(e.target.value)} placeholder="BGE nº 000/2026" /></Campo>}
+        {gestaoGlobal && <Campo rotulo="Publicação da homologação (BGE)" dica="Opcional: pode ser informada depois (art. 13, II)"><input value={pubDgp} disabled={!homologar} onChange={(e) => setPubDgp(e.target.value)} placeholder="BGE nº 000/2026" /></Campo>}
       </div>
       {gestaoGlobal && <label className="check"><input type="checkbox" checked={homologar} onChange={(e) => setHomologar(e.target.checked)} /> Homologar agora (a DGP registra e homologa no mesmo passo)</label>}
       {interrupcao ? (
@@ -748,8 +768,9 @@ function EditorReprogramacao({ pessoa, exercicio, periodos, inicial, onFechar, o
           ))}
         </div>
       )}
+      {excepcional && <Aviso tom="alerta">Medida excepcional: as férias em curso terminam na data informada, os dias restantes vão para o novo período e tudo fica registrado como exceção autorizada pela DGP, homologada neste passo.</Aviso>}
       <h4>Novo período</h4>
-      <SeletorPeriodos key={tipo + interromper} ano={exercicio.ano} valor={novos} onChange={setNovos} livre />
+      <SeletorPeriodos key={tipo + interromper} ano={exercicio.ano} valor={novos} onChange={setNovos} livre acumulo />
       <ListaVerificacoes v={ver ? verF : null} />
       {bloq > 0 && <Campo rotulo="Justificativa da exceção (opcional)" largura="inteira" dica="Casos excepcionais são decididos pelo Diretor da DGP."><textarea rows={2} value={exc} onChange={(e) => setExc(e.target.value)} /></Campo>}
       <Campo rotulo="Observação" largura="inteira" dica="Não registre diagnóstico ou CID (LGPD)."><input value={obs} onChange={(e) => setObs(e.target.value)} /></Campo>
@@ -774,11 +795,12 @@ function Reprogramacoes() {
   }, 15_000);
   if (lista.erro) return <Aviso tom="erro">{lista.erro}</Aviso>;
   if (!lista.dados) return <Carregando />;
-  const linhas = lista.dados.filter((r: any) => filtro === 'todas' ? true : filtro === 'sgp' ? r.status === 'HOMOLOGADA' && !r.sgp_em : r.status === filtro);
+  const linhas = lista.dados.filter((r: any) => filtro === 'todas' ? true : filtro === 'sgp' ? r.status === 'HOMOLOGADA' && !r.sgp_em : filtro === 'sempub' ? r.status === 'HOMOLOGADA' && !r.publicacao_dgp : r.status === filtro);
   const n = (f: (r: any) => boolean) => lista.dados!.filter(f).length;
   return <>
     <div className="atalhos">
       {([['AGUARDANDO_DGP', 'Aguardando DGP', n((r) => r.status === 'AGUARDANDO_DGP')], ['sgp', 'Homologadas sem SGP', n((r) => r.status === 'HOMOLOGADA' && !r.sgp_em)],
+        ['sempub', 'Sem publicação', n((r) => r.status === 'HOMOLOGADA' && !r.publicacao_dgp)],
         ['DEVOLVIDA', 'Devolvidas', n((r) => r.status === 'DEVOLVIDA')], ['HOMOLOGADA', 'Homologadas', n((r) => r.status === 'HOMOLOGADA')], ['todas', 'Todas', lista.dados.length]] as const)
         .map(([id, r, c]) => <button key={id} className={`atalho ${filtro === id ? 'ativo' : ''}`} onClick={() => { setFiltro(id); setSel(new Set()); }}>{r} <span>{c}</span></button>)}
     </div>
@@ -805,7 +827,7 @@ function Reprogramacoes() {
       { id: 'tipo', titulo: 'Tipo', render: (r: any) => TIPO_REPROG[r.tipo]?.split(' (')[0] },
       { id: 'novos', titulo: 'Novo período', ordenavel: false, render: (r: any) => (r.novos || []).map((x: any) => `${fmtData(x.inicio)} (${x.dias}d)`).join(', ') },
       { id: 'alertas', titulo: 'Regras', ordenavel: false, render: (r: any) => r.excecao ? <Badge tom="amarelo" title={r.excecao}>pede exceção</Badge> : (r.verificacoes || []).some((v: any) => v.nivel === 'alerta') ? <Badge tom="azul">com alertas</Badge> : <Badge tom="verde">ok</Badge> },
-      { id: 'status', titulo: 'Situação', render: (r: any) => <><Badge tom={r.status === 'HOMOLOGADA' ? 'verde' : r.status === 'DEVOLVIDA' ? 'vermelho' : r.status === 'CANCELADA' ? 'neutro' : 'amarelo'}>{r.status.replace('_', ' ').toLowerCase()}</Badge>{r.status === 'HOMOLOGADA' && !r.sgp_em && <div className="nota">falta SGP</div>}</> },
+      { id: 'status', titulo: 'Situação', render: (r: any) => <><Badge tom={r.status === 'HOMOLOGADA' ? 'verde' : r.status === 'DEVOLVIDA' ? 'vermelho' : r.status === 'CANCELADA' ? 'neutro' : 'amarelo'}>{r.status.replace('_', ' ').toLowerCase()}</Badge>{r.status === 'HOMOLOGADA' && !r.publicacao_dgp && <div className="nota">sem publicação</div>}{r.status === 'HOMOLOGADA' && !r.sgp_em && <div className="nota">falta SGP</div>}</> },
     ]} />
     {aberta && <DecidirReprogramacao r={aberta} podeCancelar={false} onFechar={() => setAberta(null)} onFeito={() => { setAberta(null); lista.recarregar(); recarregarTudo(); }} />}
   </>;
@@ -846,8 +868,14 @@ function DecidirReprogramacao({ r, podeCancelar, onFechar, onFeito }: { r: any; 
       <h4>Regras no momento do pedido</h4>
       <ListaVerificacoes v={r.verificacoes || []} />
       {aguardando && gestaoGlobal && <div className="form-grade">
-        <Campo rotulo="Publicação da homologação (BGE) *" dica="Obrigatória para homologar"><input value={pub} onChange={(e) => setPub(e.target.value)} placeholder="BGE nº 000/2026" /></Campo>
+        <Campo rotulo="Publicação da homologação (BGE)" dica="Opcional: pode ser informada depois"><input value={pub} onChange={(e) => setPub(e.target.value)} placeholder="BGE nº 000/2026" /></Campo>
         <Campo rotulo="Observação / motivo da devolução" largura="meia"><input value={resp} onChange={(e) => setResp(e.target.value)} /></Campo>
+      </div>}
+      {r.status === 'HOMOLOGADA' && !r.publicacao_dgp && gestaoGlobal && <div className="form-grade">
+        <Campo rotulo="Publicação da homologação" dica="Homologada sem publicação: informe quando sair"><input value={pub} onChange={(e) => setPub(e.target.value)} placeholder="BGE nº 000/2026" /></Campo>
+        <div className="campo"><span className="campo-rotulo">&nbsp;</span><Botao variante="primario" disabled={!pub.trim()} onClick={async () => {
+          try { await rpc('ferias_informar_publicacao', { p_publicacao: pub, p_periodos: [], p_reprogramacao: r.id }); toast('Publicação registrada.'); onFeito(); } catch (e) { setErro(msgErro(e)); }
+        }}>Registrar publicação</Botao></div>
       </div>}
       {aguardando && gestaoGlobal && r.excecao && <Aviso tom="alerta">Homologar este pedido autoriza a exceção à Portaria 312 em nome do Diretor da DGP.</Aviso>}
       {erro && <Aviso tom="erro">{erro}</Aviso>}

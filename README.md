@@ -26,20 +26,18 @@ Substitui a "Planilha de Controle de Pessoal" (uma aba por OME + aba GERAL) por 
 ## 2. Estrutura do projeto
 
 ```
+CLAUDE.md              instruções para quem desenvolve (pessoa ou Claude Code): stack, comandos, regras
+CHANGELOG.md           o que mudou em cada versão, em uma tela
+docs/                  ARQUITETURA, BANCO, PROCESSO (fluxo de desenvolvimento) e DECISOES
 netlify.toml           configuração de publicação no Netlify
-supabase/migrations/   scripts SQL: 4 da versão 1.0 + 20261110000000_fase1.sql (1.1) + 20261201000000_versao_1_2.sql (1.2)
-                       + 20261215000000_versao_1_3.sql (1.3) + 20261222000000_versao_1_4.sql (1.4)
-                       + 20261223000000_versao_1_4_1.sql (1.4.1)
-supabase/reverter_1_4_1.sql  desfaz a versão 1.4.1 (volta às regras de acesso da 1.4)
-supabase/reverter_1_4.sql    desfaz a versão 1.4 (volta à 1.3, sem perder dados)
-supabase/reverter_1_3.sql    desfaz a versão 1.3 (volta à 1.2)
-supabase/reverter_1_2.sql    desfaz a versão 1.2 (volta à 1.1)
-supabase/reverter_fase1.sql  desfaz a versão 1.1 (volta à 1.0 sem perder dados da 1.0)
-scripts/backup.bat     backup do banco com pg_dump (Windows)
+supabase/migrations/   uma migração por versão: 4 da 1.0, fase1 (1.1), 1.2, 1.3, 1.4, 1.4.1, 1.5, 1.6 e 1.7
+supabase/reverter_*.sql desfaz a versão correspondente (fase1, 1.2, 1.3, 1.4, 1.4.1, 1.5, 1.6, 1.7) sem apagar dados
 supabase/functions/    admin-usuarios: cria usuários e redefine senhas (só ADMIN)
+scripts/backup.bat     backup do banco com pg_dump (Windows)
 importacao/            importar_planilha.py: converte a planilha atual em carga para o banco
                        recarga_1_4.py + almanaque.py: recarga da base (pecúlio + almanaque + planilha), versão 1.4
 app/                   interface web (React + Vite + supabase-js)
+.claude/settings.json  permissões do Claude Code no projeto (bloqueia leitura de planilhas, CSV, PDF e .env)
 ```
 
 ## 3. Perfis de acesso
@@ -435,3 +433,20 @@ Script: `supabase/migrations/20261225000000_versao_1_6.sql`. Exige a 1.5, roda n
 | Janelas abertas | Sair da aba do navegador e voltar não fecha mais janelas nem apaga o que foi digitado (o Supabase avisa "SIGNED_IN" ao voltar e o sistema recarregava a tela inteira) |
 
 **Testes da 1.6.1:** 14 verificações novas no navegador (aba Por mês com PAF 2024, 2025 e 2026 no mesmo mês, navegação, filtro, exportação, abertura no PAF do período, janela e texto digitado preservados ao trocar de aba — o defeito foi reproduzido na versão anterior —, reprogramação com bloqueio gravada sem justificativa) e as 89 verificações anteriores.
+
+## 17. Versão 1.7 (pecúlio com conferência, férias e aniversariantes)
+
+Script: `supabase/migrations/20261226000000_versao_1_7.sql`. Exige a 1.6, roda numa transação, se recusa a rodar duas vezes e não apaga dados.
+
+| Assunto | O que muda |
+|---|---|
+| Importar o pecúlio | Permissão nova "Pode importar o pecúlio" (Administração > Usuários, só para perfis ADMIN e DGP). Em Efetivo > Pecúlio geral, botão **Importar pecúlio**: a planilha é lida no navegador, o banco compara cada militar (`peculio_comparar`, nada é gravado) e mostra as diferenças por campo, os não cadastrados, os que estão fora do pecúlio e os problemas de leitura. A DGP desmarca militares ou tipos de campo, baixa a comparação em Excel e confirma; `peculio_aplicar` grava só o confirmado |
+| Regras do pecúlio | Mudança de OME vira transferência em Movimentações ("Pecúlio de dd/mm/aaaa"), e a seção da OME antiga sai. Mudança de posto sem número de antiguidade na planilha deixa a antiguidade vazia até o almanaque. Célula vazia não apaga dado (exceto ÓRGÃO: vazio ou CBMPE = não cedido). Matrícula nova só entra se marcada, como inclusão. Quem está fora do pecúlio não é desligado. Seção, atividade, contato, endereço e afastamentos não são tocados. Tudo fica na auditoria com origem "pecúlio" e em `referencia_importacao` |
+| Publicação opcional | Na inclusão e na homologação de reprogramação, a publicação (Nota/BGE) deixa de ser obrigatória. Pode ser informada depois: na janela da pessoa ("informar publicação") ou em Reprogramações > "Sem publicação" (`ferias_informar_publicacao`) |
+| Férias em curso | Novo tipo de reprogramação **EXCEPCIONAL** (botão "Reprogramar em curso"): as férias em gozo terminam na data informada, os dias restantes vão para o novo período, e tudo fica registrado como exceção autorizada pela DGP |
+| Gozo em acúmulo | Período depois de 31/12 do ano seguinte ao exercício e até 31/12 do 2º ano seguinte (ex.: PAF 2026 até 31/12/2028) passa a ser alerta de acúmulo (art. 6º), não bloqueio, na inclusão e na reprogramação; os meses aparecem marcados "· acúmulo". Na proposta do PAF continua a janela normal; depois do 2º ano continua bloqueado |
+| Aniversariantes | Quadro no painel com os aniversariantes do dia (e dos próximos 7 dias), só dia e mês, sem idade; cada usuário vê as OMEs que já enxerga; clique abre a ficha |
+
+**Reverter:** `supabase/reverter_1_7.sql` devolve as funções exatamente como na 1.6 (conferido por comparação), remove as funções novas e a permissão. As atualizações já feitas pelo pecúlio ficam; reprogramações EXCEPCIONAL passam a constar como INTERRUPCAO.
+
+**Testes da 1.7:** comparação e gravação do pecúlio (transferência com movimentação, mudança de posto zerando antiguidade, antiguidade nova, inclusão, matrícula inválida, repetida, OME desconhecida, fora do pecúlio, desligado no sistema), recusa sem permissão e para gestor com a marca; inclusão e homologação sem publicação e publicação informada depois; reprogramação excepcional de férias em curso com o afastamento ajustado; acúmulo como alerta na inclusão e bloqueio na proposta e depois do 2º ano; aniversariantes por perfil; travas de versão, reversão idêntica à 1.6 e reaplicação; 33 verificações no navegador (painel, importação completa do pecúlio pela tela, administração, férias), sem erros de console.

@@ -6,6 +6,8 @@ import { useConsulta } from '../lib/consulta';
 import { mapaRegioes } from '../lib/regioes';
 import { SEXO, buscarTodos, exportarXlsx, semAcento } from '../lib/util';
 import { Aviso, Botao, Campo, Cartao, Carregando, Kpi, Tabela } from '../components/ui';
+import { useAuth } from '../lib/auth';
+import ImportarPeculio from './PeculioImportar';
 
 // Pecúlio geral: identificação e lotação de todo o efetivo ativo, para qualquer usuário (versão 1.4.1).
 // Vem da função peculio_geral(), que não traz contato, endereço, nascimento, saúde nem disciplina.
@@ -21,6 +23,8 @@ export default function Peculio() {
   const [quadro, setQuadro] = useState('');
   const [sexo, setSexo] = useState('');
   const [cedidos, setCedidos] = useState(false);
+  const [importar, setImportar] = useState(false);
+  const { ctx } = useAuth();
   const lista = useConsulta('peculio', () => buscarTodos<any>(() => supabase.rpc('peculio_geral').select('*')
     .order('posto_ordem').order('quadro_ordem', { nullsFirst: false }).order('ordem_antiguidade', { nullsFirst: false })
     .order('data_ingresso', { nullsFirst: false }).order('nome').order('militar_id')), 300_000);
@@ -52,7 +56,10 @@ export default function Peculio() {
           <h1>Pecúlio geral</h1>
           <p className="sub">Efetivo ativo de todo o CBMPE, em ordem de antiguidade · só consulta · a ficha completa abre para os militares das suas OMEs</p>
         </div>
-        <div className="acoes"><Botao onClick={exportar} disabled={!filtradas.length}>Exportar Excel</Botao></div>
+        <div className="acoes">
+          <Botao onClick={exportar} disabled={!filtradas.length}>Exportar Excel</Botao>
+          {ctx?.pode_importar_peculio && <Botao variante="primario" onClick={() => setImportar(true)}>Importar pecúlio</Botao>}
+        </div>
       </div>
       <div className="kpis">
         <Kpi rotulo="Efetivo ativo" valor={linhas.length.toLocaleString('pt-BR')} detalhe={`${omes.length} OMEs`} />
@@ -96,6 +103,7 @@ export default function Peculio() {
           ]} />
         <p className="nota">Telefone, endereço, nascimento, afastamentos, férias e disciplina ficam só nas fichas das suas OMEs. A antiguidade segue posto, quadro (QOC antes de QOA), nº do almanaque e data de ingresso.</p>
       </Cartao>
+      {importar && <ImportarPeculio onFechar={() => { setImportar(false); lista.recarregar(); }} />}
     </div>
   );
 }

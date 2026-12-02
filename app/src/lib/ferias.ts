@@ -7,6 +7,11 @@ export const janela = (ano: number) => Array.from({ length: 13 }, (_, i) => {
   const d = new Date(ano, 11 + i, 1);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
 });
+/** meses do exercício + os do ano seguinte, em que o gozo só cabe em acúmulo (art. 6º): dez/N a dez/N+2 */
+export const janelaAcumulo = (ano: number) => Array.from({ length: 25 }, (_, i) => {
+  const d = new Date(ano, 11 + i, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-01`;
+});
 export const rotuloMes = (iso: string) => `${MESES[Number(iso.slice(5, 7)) - 1]}/${iso.slice(2, 4)}`;
 export const fimDoMes = (iso: string) => { const [a, m] = iso.split('-').map(Number); return new Date(a, m, 0).getDate(); };
 export const somaDiasIso = (iso: string, n: number) => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
@@ -19,6 +24,7 @@ export const STATUS: Record<string, { rotulo: string; tom: 'neutro' | 'verde' | 
 export const TIPO_REPROG: Record<string, string> = {
   A_PEDIDO: 'A pedido do militar (art. 11, II, a)', DE_OFICIO: 'De ofício pelo titular da OME (art. 11, II, b)',
   OBRIGATORIA: 'Obrigatória (art. 11, I)', INTERRUPCAO: 'Interrupção (art. 10)',
+  EXCEPCIONAL: 'Excepcional: férias em curso (registro da DGP)',
 };
 export const ORIGEM: Record<string, string> = { PAF: 'Proposta do PAF', REPROGRAMACAO: 'Reprogramação', IMPORTACAO: 'Importação da planilha', INCLUSAO: 'Inclusão pela DGP' };
 export const MOTIVOS_ART10 = ['Interesse da Segurança Nacional (art. 10, I)', 'Manutenção da ordem pública (art. 10, II)',

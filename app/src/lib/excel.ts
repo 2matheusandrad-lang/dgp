@@ -414,3 +414,104 @@ export async function lerModelo(arquivo: File, aba: string, colunasData: string[
   });
   return linhas;
 }
+
+// ============================================================================ pecúlio (1.7)
+/** colunas do pecúlio reconhecidas pelo título (sem acento, sem espaço, minúsculo) */
+const COLUNAS_PECULIO: { campo: string; rotulo: string; titulos: RegExp }[] = [
+  { campo: 'matricula', rotulo: 'Matrícula', titulos: /^(n|no|num|numero)?matricula$|^mat$|^matr$/ },
+  { campo: 'posto', rotulo: 'Posto/graduação', titulos: /^posto(grad|graduacao)?$|^postograduacao$|^graduacao$|^pg$/ },
+  { campo: 'ome', rotulo: 'OME', titulos: /^ome$|^unidade$|^lotacao$|^omeatual$/ },
+  { campo: 'nome', rotulo: 'Nome', titulos: /^nome$|^nomecompleto$/ },
+  { campo: 'nome_guerra', rotulo: 'Nome de guerra', titulos: /^nomedeguerra$|^guerra$|^nomeguerra$/ },
+  { campo: 'numero_funcional', rotulo: 'Nº funcional', titulos: /^(n|no|num|numero)?funcional$|^numerofuncional$|^matriculafuncional$/ },
+  { campo: 'sexo', rotulo: 'Sexo', titulos: /^sexo$/ },
+  { campo: 'orgao_cessao', rotulo: 'Órgão (cessão)', titulos: /^orgao$|^orgaocessao$|^orgaodecessao$|^cedidoa$|^cessao$/ },
+  { campo: 'ordem_antiguidade', rotulo: 'Antiguidade', titulos: /^(n|no|num|numero)?(de)?antiguidade$|^antig$|^ordemantiguidade$|^ordemdeantiguidade$/ },
+  { campo: 'data_nascimento', rotulo: 'Nascimento', titulos: /^(data|dt)?(de)?nascimento$|^dtnasc$|^datanasc$/ },
+  { campo: 'data_ingresso', rotulo: 'Data de ingresso', titulos: /^(data|dt)(de)?(ingresso|praca|inclusao)$/ },
+  { campo: 'ano_ingresso', rotulo: 'Ano de ingresso', titulos: /^ano(de)?ingresso$/ },
+  { campo: 'data_promocao', rotulo: 'Última promoção', titulos: /^(data|dt)?(da)?(ultima)?promocao$/ },
+];
+export type LinhaPeculio = { linha: number; matricula: string; posto: string; quadro: string | null; ome: string; nome: string | null;
+  nome_guerra: string | null; numero_funcional: string | null; sexo: string | null; orgao_cessao: string | null;
+  ordem_antiguidade: number | null; ano_ingresso: number | null; data_nascimento: string | null; data_ingresso: string | null; data_promocao: string | null };
+
+/** Lê a planilha do pecúlio: acha a aba e a linha de títulos pela coluna Matrícula; devolve as colunas reconhecidas. */
+export async function lerPlanilhaPeculio(arquivo: File) {
+  if (/\.(xls|xlsb|ods|csv)$/i.test(arquivo.name)) {
+    throw new Error(`O arquivo "${arquivo.name}" não está no formato .xlsx. Abra-o no Excel e use Salvar como > "Pasta de Trabalho do Excel (*.xlsx)".`);
+  }
+  const wb = new ExcelJS.Workbook();
+  try { await wb.xlsx.load(await arquivo.arrayBuffer()); } catch {
+    throw new Error(`Não consegui abrir "${arquivo.name}". Confira se é um .xlsx sem senha.`);
+  }
+  const val = (v: any) => (v && typeof v === 'object' && !(v instanceof Date)
+    ? ('result' in v ? v.result : Array.isArray(v.richText) ? v.richText.map((t: any) => t.text).join('') : 'text' in v ? v.text : v) : v);
+  const chave = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  let achado: { ws: ExcelJS.Worksheet; linha: number; mapa: Record<string, number> } | null = null;
+  const abas = [...wb.worksheets].sort((a, b) => Number(/pecul/i.test(b.name)) - Number(/pecul/i.test(a.name)));
+  for (const ws of abas) {
+    for (let r = 1; r <= Math.min(20, ws.rowCount || 20) && !achado; r++) {
+      const vals = ws.getRow(r).values as any[];
+      const mapa: Record<string, number> = {};
+      vals.forEach((v, i) => {
+        const k = chave(texto(val(v)));
+        const col = COLUNAS_PECULIO.find((c) => c.titulos.test(k));
+        if (col && !(col.campo in mapa)) mapa[col.campo] = i;
+      });
+      if ('matricula' in mapa && ('posto' in mapa || 'ome' in mapa)) achado = { ws, linha: r, mapa };
+    }
+    if (achado) break;
+  }
+  if (!achado) throw new Error('Não achei a linha de títulos do pecúlio: preciso de uma coluna "Matrícula" e de "Posto/ Grad" ou "OME" nas 20 primeiras linhas.');
+  const { ws, linha, mapa } = achado;
+  const vazio = (s: string) => ['', '-', '.', 'NONE', 'NAO CONSTA', 'NÃO CONSTA', '#N/A', 'N/A'].includes(s.toUpperCase());
+  const cel = (row: ExcelJS.Row, campo: string) => (campo in mapa ? val(row.getCell(mapa[campo]).value) : null);
+  const txt = (row: ExcelJS.Row, campo: string) => { const s = texto(cel(row, campo)).replace(/\s+/g, ' ').trim(); return vazio(s) ? null : s; };
+  const num = (row: ExcelJS.Row, campo: string) => { const s = txt(row, campo); const n = s ? Number(s.replace(',', '.')) : NaN; return Number.isFinite(n) && n > 0 ? Math.round(n) : null; };
+  const linhas: LinhaPeculio[] = [];
+  for (let r = linha + 1; r <= ws.rowCount; r++) {
+    const row = ws.getRow(r);
+    const mat = txt(row, 'matricula');
+    if (!mat) continue;
+    const pg = (txt(row, 'posto') || '').replace(/Promo\.?\s*Req\.?/i, '').trim();
+    const partes = pg.split(/\s+/);
+    const quadro = partes.find((p) => /^(QOC|QOA|QOS|QOE|QOM)$/i.test(p))?.toUpperCase() || null;
+    linhas.push({
+      linha: r, matricula: normMatricula(mat), posto: partes.filter((p) => !/^(QOC|QOA|QOS|QOE|QOM)$/i.test(p)).join(' '), quadro,
+      ome: txt(row, 'ome') || '', nome: txt(row, 'nome'), nome_guerra: txt(row, 'nome_guerra'),
+      numero_funcional: txt(row, 'numero_funcional'), sexo: (txt(row, 'sexo') || '').slice(0, 1).toUpperCase() || null,
+      orgao_cessao: txt(row, 'orgao_cessao'), ordem_antiguidade: num(row, 'ordem_antiguidade'), ano_ingresso: num(row, 'ano_ingresso'),
+      data_nascimento: 'data_nascimento' in mapa ? dataCelula(cel(row, 'data_nascimento')) : null,
+      data_ingresso: 'data_ingresso' in mapa ? dataCelula(cel(row, 'data_ingresso')) : null,
+      data_promocao: 'data_promocao' in mapa ? dataCelula(cel(row, 'data_promocao')) : null,
+    });
+  }
+  return { aba: ws.name, linhaTitulos: linha, colunas: COLUNAS_PECULIO.filter((c) => c.campo in mapa).map((c) => ({ campo: c.campo, rotulo: c.rotulo })),
+    ignoradas: COLUNAS_PECULIO.filter((c) => !(c.campo in mapa)).map((c) => c.rotulo), linhas };
+}
+
+/** Planilha de conferência da comparação do pecúlio (registrada como exportação) */
+export async function exportarComparacaoPeculio(dados: { alteracoes: any[]; novos: any[]; ausentes: any[]; fora: any[] }, referencia: string) {
+  const wb = new ExcelJS.Workbook();
+  const aba = (nome: string, titulos: string[], linhas: any[][]) => {
+    const ws = wb.addWorksheet(nome);
+    ws.getCell('A1').value = `Pecúlio de ${referencia.split('-').reverse().join('/')} · ${nome}`;
+    ws.getCell('A1').font = { bold: true, size: 13 };
+    ws.getCell('A2').value = marcaLgpd();
+    cabecalho(ws, 4, titulos);
+    linhas.forEach((l) => ws.addRow(l));
+    ws.columns.forEach((c, i) => { c.width = i < 2 ? 14 : 22; });
+    ws.views = [{ state: 'frozen', ySplit: 4 }];
+    ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: titulos.length } };
+  };
+  aba('Alterações', ['Matrícula', 'Posto', 'Nome', 'OME atual', 'Campo', 'No sistema', 'No pecúlio', 'Aplicar'],
+    dados.alteracoes.flatMap((a) => a.campos.map((c: any) => [a.matricula, a.posto, a.nome, a.ome, c.rotulo, c.antes_txt ?? '', c.depois_txt ?? '', a.marcado ? 'sim' : 'não'])));
+  aba('Novos no pecúlio', ['Matrícula', 'Posto', 'Nome', 'OME', 'Problema', 'Incluir'], dados.novos.map((n) => [n.matricula, n.posto || '', n.nome || '', n.ome || '', n.problema || '', n.marcado ? 'sim' : 'não']));
+  aba('Fora do pecúlio', ['Matrícula', 'Posto', 'Nome', 'OME'], dados.ausentes.map((n) => [n.matricula, n.posto, n.nome, n.ome]));
+  aba('Desligados no sistema', ['Matrícula', 'Nome', 'Situação no sistema'], dados.fora.map((n) => [n.matricula, n.nome, n.situacao]));
+  const buf = await wb.xlsx.writeBuffer();
+  baixar(buf as ArrayBuffer, `comparacao_peculio_${referencia}.xlsx`);
+  await registrarExportacao('Pecúlio · importação', `comparacao_peculio_${referencia}.xlsx`, 'xlsx', dados.alteracoes.length + dados.novos.length + dados.ausentes.length,
+    ['matrícula', 'posto', 'nome', 'OME', 'campos alterados'], true);
+}
